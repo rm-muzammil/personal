@@ -1,10 +1,10 @@
 'use client'
 
-import { useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useState, useEffect } from 'react'
 import Toggle from '@/components/Toggle'
 import Slider from '@/components/Slider'
 import SectionCard from '@/components/SectionCard'
+import toast from 'react-hot-toast'
 
 interface Exercise {
   name: string
@@ -29,7 +29,7 @@ interface Props {
   dailyLog: Record<string, unknown> | null
 }
 
-function computeScore(workoutDone: boolean, allSetsDone: boolean, effort: number, isRest: boolean) {
+function computeTrainingScore(workoutDone: boolean, allSetsDone: boolean, effort: number, isRest: boolean) {
   if (isRest) return 20
   let s = 0
   if (workoutDone) s += 20
@@ -39,26 +39,36 @@ function computeScore(workoutDone: boolean, allSetsDone: boolean, effort: number
 }
 
 export default function TrainingClient({ today, isRestDay, plan, exerciseLogs, dailyLog }: Props) {
-  const router = useRouter()
   const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState(false)
 
   const [workoutDone, setWorkoutDone] = useState((dailyLog?.workoutDone as boolean) ?? false)
   const [allSetsDone, setAllSetsDone] = useState((dailyLog?.allSetsDone as boolean) ?? false)
-  const [effort, setEffort] = useState((dailyLog?.effortRating as number) ?? 3)
+  const [effort, setEffort]           = useState((dailyLog?.effortRating as number) ?? 3)
 
-  const planData = plan?.plan as { exercises: Exercise[]; focus: string } | null
+  // Sync state when dailyLog prop changes (e.g. after navigation)
+  useEffect(() => {
+    setWorkoutDone((dailyLog?.workoutDone as boolean) ?? false)
+    setAllSetsDone((dailyLog?.allSetsDone as boolean) ?? false)
+    setEffort((dailyLog?.effortRating as number) ?? 3)
+  }, [dailyLog])
+
+  const planData  = plan?.plan as { exercises: Exercise[]; focus: string } | null
   const exercises = planData?.exercises ?? []
 
+  // Sync exercise logs from props — rebuilds when exerciseLogs prop changes
   const [setLogs, setSetLogs] = useState<Record<string, ExerciseLog>>(() => {
     const map: Record<string, ExerciseLog> = {}
-    for (const ex of exerciseLogs) {
-      map[ex.exerciseName] = ex
-    }
+    for (const ex of exerciseLogs) map[ex.exerciseName] = ex
     return map
   })
 
-  const score = computeScore(workoutDone, allSetsDone, effort, isRestDay)
+  useEffect(() => {
+    const map: Record<string, ExerciseLog> = {}
+    for (const ex of exerciseLogs) map[ex.exerciseName] = ex
+    setSetLogs(map)
+  }, [exerciseLogs])
+
+  const score = computeTrainingScore(workoutDone, allSetsDone, effort, isRestDay)
 
   async function logSet(exerciseName: string, setsCompleted: number, setsPlanned: number) {
     const current = setLogs[exerciseName]
@@ -66,7 +76,7 @@ export default function TrainingClient({ today, isRestDay, plan, exerciseLogs, d
       exerciseName,
       setsPlanned,
       setsCompleted,
-      reps: current?.reps ?? '',
+      reps:  current?.reps  ?? '',
       notes: current?.notes ?? '',
     }
     setSetLogs(prev => ({ ...prev, [exerciseName]: updated }))
@@ -80,21 +90,25 @@ export default function TrainingClient({ today, isRestDay, plan, exerciseLogs, d
 
   async function save() {
     setSaving(true)
-    await fetch('/api/daily-log', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        date: today,
-        workoutDone,
-        allSetsDone,
-        effortRating: effort,
-        isRestDay,
-      }),
-    })
-    setSaving(false)
-    setSaved(true)
-    setTimeout(() => setSaved(false), 2000)
-    router.push('/dashboard')
+    try {
+      const res = await fetch('/api/daily-log', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          date: today,
+          workoutDone,
+          allSetsDone,
+          effortRating: effort,
+          isRestDay,
+        }),
+      })
+      const data = await res.json()
+      toast.success(`Saved · Training score: ${data.score ?? score}/100`)
+    } catch {
+      toast.error('Failed to save')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -131,20 +145,26 @@ export default function TrainingClient({ today, isRestDay, plan, exerciseLogs, d
         )}
       </SectionCard>
 
-      {/* Workout plan */}
       {planData && !isRestDay && (
         <div className="space-y-3">
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-semibold text-zinc-100">Today's Plan</h2>
-            <span className="text-xs text-zinc-500 bg-zinc-800 px-2 py-0.5 rounded-full">{planData.focus}</span>
+            <span className="text-xs text-zinc-500 bg-zinc-800 px-2 py-0.5 rounded-full">
+              {planData.focus}
+            </span>
           </div>
 
           {exercises.map((ex, i) => {
             const exLog = setLogs[ex.name]
-            const done = (exLog?.setsCompleted ?? 0) >= ex.sets
+            const done  = (exLog?.setsCompleted ?? 0) >= ex.sets
 
             return (
-              <div key={i} className={`bg-zinc-900 border rounded-xl p-4 transition-colors ${done ? 'border-green-500/30' : 'border-zinc-800'}`}>
+              <div
+                key={i}
+                className={`bg-zinc-900 border rounded-xl p-4 transition-colors ${
+                  done ? 'border-green-500/30' : 'border-zinc-800'
+                }`}
+              >
                 <div className="flex items-start justify-between mb-2">
                   <div>
                     <div className="font-medium text-zinc-100 text-sm">{ex.name}</div>
@@ -157,7 +177,6 @@ export default function TrainingClient({ today, isRestDay, plan, exerciseLogs, d
                     💡 {ex.notes}
                   </div>
                 )}
-                {/* Set counter */}
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-zinc-500 w-16">Sets done:</span>
                   <div className="flex gap-1.5">
@@ -192,13 +211,12 @@ export default function TrainingClient({ today, isRestDay, plan, exerciseLogs, d
         </div>
       )}
 
-      {/* Save */}
       <button
         onClick={save}
         disabled={saving}
         className="w-full py-3.5 bg-green-500 hover:bg-green-400 disabled:opacity-50 text-black font-bold rounded-xl transition-colors"
       >
-        {saving ? 'Saving…' : saved ? '✓ Saved' : 'Save Training'}
+        {saving ? 'Saving…' : 'Save Training'}
       </button>
     </div>
   )

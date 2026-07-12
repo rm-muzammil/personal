@@ -8,7 +8,6 @@ const nav = [
   { href: '/training', label: 'Training', icon: '🥊' },
   { href: '/nutrition', label: 'Nutrition', icon: '🍽️' },
   { href: '/recovery', label: 'Recovery', icon: '🌙' },
-  { href: '/service', label: 'Service', icon: '🤲' },
   { href: '/settings', label: 'Settings', icon: '⚙️' },
 ]
 

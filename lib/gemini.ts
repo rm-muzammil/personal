@@ -1,3 +1,6 @@
+// lib/gemini.ts
+// 3-key fallback chain — if one key hits rate limit, tries next automatically
+
 export interface Exercise {
   name: string
   sets: number
@@ -12,8 +15,65 @@ export interface DayPlan {
   focus: string
 }
 
+// Keys loaded from env — never from DB
+function getApiKeys(): string[] {
+  return [
+    process.env.GEMINI_API_KEY_1,
+    process.env.GEMINI_API_KEY_2,
+    process.env.GEMINI_API_KEY_3,
+  ].filter(Boolean) as string[]
+}
+
+const MODELS = [
+  'gemini-2.5-flash',
+  'gemini-2.0-flash',
+  'gemini-1.5-flash-8b',
+]
+
+async function callGemini(apiKey: string, model: string, prompt: string): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.7,
+            maxOutputTokens: 8192,
+            responseMimeType: 'application/json',
+          },
+        }),
+      }
+    )
+
+    // Rate limited — signal caller to try next
+    if (res.status === 429) return null
+    if (!res.ok) return null
+
+    const data = await res.json()
+    return data.candidates?.[0]?.content?.parts?.[0]?.text ?? null
+  } catch {
+    return null
+  }
+}
+
+async function generateWithFallback(prompt: string): Promise<string> {
+  const keys = getApiKeys()
+  if (keys.length === 0) throw new Error('No Gemini API keys configured in environment')
+
+  for (const key of keys) {
+    for (const model of MODELS) {
+      const result = await callGemini(key, model, prompt)
+      if (result) return result
+    }
+  }
+
+  throw new Error('All Gemini API keys and models exhausted — check rate limits')
+}
+
 export async function generateWeeklyWorkouts(
-  geminiApiKey: string,
   weekDates: { day: string; date: string }[],
   lastWeekEffort: number[],
   lastWeekSetsCompleted: number[]
@@ -45,61 +105,26 @@ Each workout must have:
 
 Return a JSON array of ${weekDates.length} objects. No markdown, no extra text, only the JSON array.`
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiApiKey}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.7,
-          maxOutputTokens: 8192,
-          responseMimeType: 'application/json',
-        },
-      }),
-    }
-  )
+  const raw = await generateWithFallback(prompt)
 
-  if (!res.ok) {
-    const errText = await res.text()
-    throw new Error(`Gemini API error ${res.status}: ${errText}`)
-  }
-
-  const data = await res.json()
-
-  const candidate = data.candidates?.[0]
-  if (!candidate) {
-    throw new Error(`No candidates returned. Response: ${JSON.stringify(data)}`)
-  }
-
-  const raw: string = candidate.content?.parts?.[0]?.text ?? ''
-  if (!raw) {
-    throw new Error(`Empty text in response. Finish reason: ${candidate.finishReason}`)
-  }
-
-  // Strip markdown fences if model ignored responseMimeType
   const clean = raw.replace(/^```json\s*/i, '').replace(/\s*```$/i, '').trim()
-
-  // Extract JSON array — find first '[' and last ']'
   const start = clean.indexOf('[')
-  const end = clean.lastIndexOf(']')
+  const end   = clean.lastIndexOf(']')
   if (start === -1 || end === -1) {
     throw new Error(`No JSON array found in response. Raw: ${clean.slice(0, 200)}`)
   }
-  const jsonStr = clean.slice(start, end + 1)
 
-  return JSON.parse(jsonStr) as DayPlan[]
+  return JSON.parse(clean.slice(start, end + 1)) as DayPlan[]
 }
 
 export function getTrainingDaysForWeek(weekStart: string): { day: string; date: string }[] {
   const base = new Date(weekStart + 'T00:00:00')
-  const trainingDayOffsets: { day: string; offset: number }[] = [
-    { day: 'tuesday', offset: 1 },
+  const trainingDayOffsets = [
+    { day: 'tuesday',   offset: 1 },
     { day: 'wednesday', offset: 2 },
-    { day: 'friday', offset: 4 },
-    { day: 'saturday', offset: 5 },
-    { day: 'sunday', offset: 6 },
+    { day: 'friday',    offset: 4 },
+    { day: 'saturday',  offset: 5 },
+    { day: 'sunday',    offset: 6 },
   ]
   return trainingDayOffsets.map(({ day, offset }) => {
     const d = new Date(base)

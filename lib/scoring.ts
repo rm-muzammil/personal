@@ -1,3 +1,4 @@
+// lib/scoring.ts
 export interface DailyLogData {
   workoutDone: boolean
   allSetsDone: boolean
@@ -9,16 +10,13 @@ export interface DailyLogData {
   sleepHours: number
   productiveHours: number
   socialMediaOk: boolean
-  helpedSomeone: boolean
-  contactedParents: boolean
-  familyTies: boolean
 }
 
 export function computeScore(d: DailyLogData): number {
   // Training — 40pts
   let trainingScore = 0
   if (d.isRestDay) {
-    trainingScore = 20 // auto-20 on rest days
+    trainingScore = 20 // rest is the right action
   } else {
     if (d.workoutDone) trainingScore += 20
     if (d.allSetsDone) trainingScore += 10
@@ -26,30 +24,24 @@ export function computeScore(d: DailyLogData): number {
   }
 
   // Nutrition — 35pts
-  const calScore = (Math.min(d.calories, 2500) / 2500) * 15
+  const calScore     = (Math.min(d.calories, 2500) / 2500) * 15
   const proteinScore = (Math.min(d.protein, 120) / 120) * 15
-  const mealsScore = d.meals ? 5 : 0
+  const mealsScore   = d.meals ? 5 : 0
   const nutritionScore = calScore + proteinScore + mealsScore
 
-  // Recovery — 15pts
-  const sleepScore = (Math.min(d.sleepHours, 7) / 7) * 10
-  const productiveScore = d.productiveHours >= 6 ? 3 : 0
-  const socialScore = d.socialMediaOk ? 2 : 0
-  const recoveryScore = sleepScore + productiveScore + socialScore
+  // Recovery — 25pts (increased from 15 since service removed)
+  const sleepScore      = (Math.min(d.sleepHours, 7) / 7) * 15  // up from 10
+  const productiveScore = d.productiveHours >= 6 ? 7 : 0          // up from 3
+  const socialScore     = d.socialMediaOk ? 3 : 0                 // up from 2
+  const recoveryScore   = sleepScore + productiveScore + socialScore
 
-  // Service — 10pts
-  const serviceScore =
-    (d.helpedSomeone ? 3 : 0) +
-    (d.contactedParents ? 4 : 0) +
-    (d.familyTies ? 2 : 0)
-
-  const total = trainingScore + nutritionScore + recoveryScore + serviceScore
+  const total = trainingScore + nutritionScore + recoveryScore
   return Math.min(100, Math.round(total))
 }
 
 export function isRestDay(dateStr: string): boolean {
   const date = new Date(dateStr + 'T00:00:00')
-  const day = date.getDay() // 0=Sun, 1=Mon, 4=Thu
+  const day = date.getDay()
   return day === 1 || day === 4 // Monday or Thursday
 }
 
