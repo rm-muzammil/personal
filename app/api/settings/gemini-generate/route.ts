@@ -29,10 +29,9 @@ export async function POST(_req: NextRequest) {
     const lastWeekSets = trainingLogs.slice(0, 5).map((l) => (l.allSetsDone ? 1 : 0))
 
     const plans = await generateWeeklyWorkouts(
-      cfg.geminiApiKey,
       weekDates,
       lastWeekEffort,
-      lastWeekSets
+      lastWeekSets,
     )
 
     for (const plan of plans) {
