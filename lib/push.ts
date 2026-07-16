@@ -47,7 +47,7 @@ export async function pushToSK(date: string): Promise<void> {
       },
     }
 
-    fetch(`${skUrl}/api/provinces/report`, {
+    await fetch(`${skUrl}/api/provinces/report`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

@@ -6,6 +6,8 @@ import { eq } from 'drizzle-orm'
 import { computeScore, isRestDay } from '@/lib/scoring'
 import { pushToSK } from '@/lib/push'
 
+import { waitUntil } from "@vercel/functions"
+
 export async function GET(req: NextRequest) {
   const date = req.nextUrl.searchParams.get('date')
   if (!date) return NextResponse.json({ error: 'date required' }, { status: 400 })
@@ -66,7 +68,8 @@ export async function POST(req: NextRequest) {
     })
   }
 
-  pushToSK(date).catch(() => {})
+  waitUntil(pushToSK(date))
+
 
   return NextResponse.json({ ok: true, score })
 }
